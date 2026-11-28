@@ -1,5 +1,13 @@
 [
   {
+    "id": "acc-1795803482261",
+    "data_formatada": "27/11/2026",
+    "horario_formatado": "15:18:02",
+    "timestamp": 1795803482285,
+    "ip_dispositivo": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.7977.167 Safari/537.36 Antigravity/2.34.0",
+    "acao": "Visita ao Espaço Experiência"
+  },
+  {
     "id": "acc-1792552568273",
     "tipo": "Login de Administrador",
     "usuario": "Renato Engelmann",
