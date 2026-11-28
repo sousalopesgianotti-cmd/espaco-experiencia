@@ -1496,6 +1496,9 @@ const server = http.createServer(async (req, res) => {
         success: true,
         message: 'Visita registrada com sucesso!',
         registro: novoVisitante,
+        visitante: novoVisitante,
+        visitantes: visitors,
+        metricas: metrics,
         metrics
       });
     }

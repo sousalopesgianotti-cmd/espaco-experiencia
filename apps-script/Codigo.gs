@@ -1074,14 +1074,35 @@ function carregarVisitantes(ss) {
     var r = dados[i];
     if (!r[0]) continue;
     
-    var dataFormatada = r[1];
-    if (dataFormatada instanceof Date) {
-      var y = dataFormatada.getFullYear();
-      var m = String(dataFormatada.getMonth() + 1);
-      var d = String(dataFormatada.getDate());
-      dataFormatada = y + "-" + (m.length === 1 ? "0" + m : m) + "-" + (d.length === 1 ? "0" + d : d);
+    var rawData = r[1];
+    var dataFormatada = "";
+
+    if (rawData instanceof Date) {
+      try {
+        dataFormatada = Utilities.formatDate(rawData, "America/Sao_Paulo", "yyyy-MM-dd");
+      } catch(e) {
+        var y = rawData.getFullYear();
+        var m = String(rawData.getMonth() + 1);
+        var d = String(rawData.getDate());
+        dataFormatada = y + "-" + (m.length === 1 ? "0" + m : m) + "-" + (d.length === 1 ? "0" + d : d);
+      }
     } else {
-      dataFormatada = String(dataFormatada);
+      var s = String(rawData || "").trim();
+      // Converte DD/MM/YYYY para YYYY-MM-DD
+      if (/^\d{1,2}\/\d{1,2}\/\d{4}/.test(s)) {
+        var parts = s.split("/");
+        var dStr = parts[0].length === 1 ? "0" + parts[0] : parts[0];
+        var mStr = parts[1].length === 1 ? "0" + parts[1] : parts[1];
+        dataFormatada = parts[2].slice(0, 4) + "-" + mStr + "-" + dStr;
+      } else if (/^\d{4}-\d{1,2}-\d{1,2}/.test(s)) {
+        var p = s.split("-");
+        var pM = p[1].length === 1 ? "0" + p[1] : p[1];
+        var pD = p[2].slice(0, 2);
+        pD = pD.length === 1 ? "0" + pD : pD;
+        dataFormatada = p[0] + "-" + pM + "-" + pD;
+      } else {
+        dataFormatada = s.slice(0, 10);
+      }
     }
 
     lista.push({
@@ -1101,12 +1122,19 @@ function carregarVisitantes(ss) {
 
 function calcularMetricasVisitantes(visitantes) {
   var agora = new Date();
-  var anoAtual = agora.getFullYear();
-  var mesAtual = agora.getMonth() + 1;
-  var diaAtual = agora.getDate();
+  var hojeStr = "";
+  try {
+    hojeStr = Utilities.formatDate(agora, "America/Sao_Paulo", "yyyy-MM-dd");
+  } catch(e) {
+    var pad = function(n) { return (n < 10 ? '0' : '') + n; };
+    hojeStr = agora.getFullYear() + '-' + pad(agora.getMonth() + 1) + '-' + pad(agora.getDate());
+  }
+  var partesHoje = hojeStr.split("-");
+  var anoAtual = Number(partesHoje[0]) || agora.getFullYear();
+  var mesAtual = Number(partesHoje[1]) || (agora.getMonth() + 1);
+  var diaAtual = Number(partesHoje[2]) || agora.getDate();
   
   var pad = function(n) { return (n < 10 ? '0' : '') + n; };
-  var hojeStr = anoAtual + '-' + pad(mesAtual) + '-' + pad(diaAtual);
   var mesPrefix = anoAtual + '-' + pad(mesAtual);
   var anoPrefix = String(anoAtual);
 
@@ -1169,19 +1197,24 @@ function salvarVisitante(dados) {
     var visitantes = carregarVisitantes(ss);
     var metricas = calcularMetricasVisitantes(visitantes);
 
+    var novoItem = {
+      id: id,
+      data: dataVisita,
+      empresa: empresa,
+      nome: empresa,
+      tipo_visitante: tipoVisitante,
+      numero_pessoas: numeroPessoas,
+      responsavel: responsavel,
+      criado_em: criadoEm,
+      timestamp: timestamp
+    };
+
     return {
       success: true,
       message: "Visita registrada com sucesso na planilha TOTVS!",
       metricas: metricas,
-      visitante: {
-        id: id,
-        data: dataVisita,
-        empresa: empresa,
-        tipo_visitante: tipoVisitante,
-        numero_pessoas: numeroPessoas,
-        responsavel: responsavel,
-        criado_em: criadoEm
-      }
+      visitante: novoItem,
+      visitantes: visitantes
     };
   } catch (err) {
     return { success: false, error: err.message };
@@ -5565,6 +5598,23 @@ function excluirItemRoadmap(itemId, autorEmail, autorNome) {
     };
   } catch (e) {
     return { success: false, message: e.message };
+  }
+}
+/**
+ * Consulta o histórico completo de visitantes para sincronização em segundo plano na Gestão à Vista
+ */
+function obterHistoricoVisitantes(ano, mes) {
+  try {
+    var ss = getSpreadsheet();
+    var visitantes = carregarVisitantes(ss);
+    var metricas = calcularMetricasVisitantes(visitantes);
+    return {
+      success: true,
+      visitantes: visitantes,
+      metricas: metricas
+    };
+  } catch (err) {
+    return { success: false, error: err.message, visitantes: [], metricas: { hoje: 0, semana: 0, mes: 0, ano: 0, total: 0 } };
   }
 }
 

@@ -2282,7 +2282,16 @@
       const [showVisitorModal, setShowVisitorModal] = useState(false);
       const [showVisitorHistoryModal, setShowVisitorHistoryModal] = useState(false);
       const [showRoadmapsModal, setShowRoadmapsModal] = useState(false);
-      const [visitorsList, setVisitorsList] = useState([]);
+      const [visitorsList, setVisitorsList] = useState(() => {
+        try {
+          const cached = localStorage.getItem('totvs_visitors_cache');
+          if (cached) {
+            const parsed = JSON.parse(cached);
+            if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+          }
+        } catch(e){}
+        return [];
+      });
 
       // Governança: Chave Mestra do Perfil Especialista & Plantonista de Hoje
       const [authEspecialistaObrigatoria, setAuthEspecialistaObrigatoria] = useState(false);
@@ -2342,10 +2351,26 @@
       };
 
       const carregarVisitantes = () => {
+        if (typeof google !== 'undefined' && google && google.script && google.script.run) {
+          google.script.run
+            .withSuccessHandler((res) => {
+              if (res && res.success && Array.isArray(res.visitantes)) {
+                setVisitorsList(res.visitantes);
+                try { localStorage.setItem('totvs_visitors_cache', JSON.stringify(res.visitantes)); } catch(e){}
+                if (res.metricas) setVisitorMetrics(res.metricas);
+              }
+            })
+            .obterHistoricoVisitantes();
+          return;
+        }
+
         fetch('/api/visitors')
           .then(res => res.json())
           .then(data => {
-            if (Array.isArray(data)) setVisitorsList(data);
+            if (Array.isArray(data)) {
+              setVisitorsList(data);
+              try { localStorage.setItem('totvs_visitors_cache', JSON.stringify(data)); } catch(e){}
+            }
           })
           .catch(() => {});
       };
@@ -3526,8 +3551,19 @@
               admLogado={admLogado}
               plantonistaHoje={plantonistaHoje}
               onClose={() => setShowVisitorModal(false)}
-              onSuccess={(newMetrics) => {
+              onSuccess={(newMetrics, novoVisitante, listaCompleta) => {
                 if (newMetrics) setVisitorMetrics(newMetrics);
+                if (Array.isArray(listaCompleta) && listaCompleta.length > 0) {
+                  setVisitorsList(listaCompleta);
+                  try { localStorage.setItem('totvs_visitors_cache', JSON.stringify(listaCompleta)); } catch(e){}
+                } else if (novoVisitante) {
+                  setVisitorsList(prev => {
+                    const currentList = Array.isArray(prev) ? prev : [];
+                    const updated = [novoVisitante, ...currentList.filter(v => v.id !== novoVisitante.id)];
+                    try { localStorage.setItem('totvs_visitors_cache', JSON.stringify(updated)); } catch(e){}
+                    return updated;
+                  });
+                }
                 carregarVisitantes();
                 carregarVisitorMetrics();
               }}
@@ -8081,6 +8117,28 @@
 
       useEffect(() => {
         setLoading(true);
+
+        if (typeof google !== 'undefined' && google && google.script && google.script.run) {
+          google.script.run
+            .withSuccessHandler((res) => {
+              if (res && res.success) {
+                const list = res.visitantes || [];
+                setHistoryData(prev => ({
+                  ...(prev || {}),
+                  visitantes_ano: list,
+                  metricas: res.metricas
+                }));
+                try { localStorage.setItem('totvs_visitors_cache', JSON.stringify(list)); } catch(e){}
+              }
+              setLoading(false);
+            })
+            .withFailureHandler(() => {
+              setLoading(false);
+            })
+            .obterHistoricoVisitantes(selectedYear, selectedMonth);
+          return;
+        }
+
         const url = selectedMonth
           ? `/api/visitors/history?ano=${selectedYear}&mes=${selectedMonth}`
           : `/api/visitors/history?ano=${selectedYear}`;
@@ -8089,6 +8147,9 @@
           .then(data => {
             if (data && data.success) {
               setHistoryData(data);
+              if (Array.isArray(data.visitantes_ano)) {
+                try { localStorage.setItem('totvs_visitors_cache', JSON.stringify(data.visitantes_ano)); } catch(e){}
+              }
             }
           })
           .catch(() => {})
@@ -8099,9 +8160,43 @@
       const meses = historyData?.meses || [];
 
       // Conjunto consolidado de visitantes (lista viva ou dados do ano)
+      // Helper universal de normalização de data (YYYY-MM-DD)
+      const normalizeDateToIso = (raw) => {
+        if (!raw) return '';
+        if (raw instanceof Date) {
+          const y = raw.getFullYear();
+          const m = String(raw.getMonth() + 1).padStart(2, '0');
+          const d = String(raw.getDate()).padStart(2, '0');
+          return `${y}-${m}-${d}`;
+        }
+        const s = String(raw).trim();
+        if (/^\d{1,2}\/\d{1,2}\/\d{4}/.test(s)) {
+          const parts = s.split('/');
+          const d = parts[0].padStart(2, '0');
+          const m = parts[1].padStart(2, '0');
+          const y = parts[2].slice(0, 4);
+          return `${y}-${m}-${d}`;
+        }
+        if (/^\d{4}-\d{1,2}-\d{1,2}/.test(s)) {
+          const parts = s.split('-');
+          const y = parts[0];
+          const m = parts[1].padStart(2, '0');
+          const d = parts[2].slice(0, 2).padStart(2, '0');
+          return `${y}-${m}-${d}`;
+        }
+        return s.slice(0, 10);
+      };
+
       const poolVisitantes = useMemo(() => {
         if (visitorsList && visitorsList.length > 0) return visitorsList;
         if (historyData?.visitantes_ano && historyData.visitantes_ano.length > 0) return historyData.visitantes_ano;
+        try {
+          const cached = localStorage.getItem('totvs_visitors_cache');
+          if (cached) {
+            const parsed = JSON.parse(cached);
+            if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+          }
+        } catch(e){}
         return [];
       }, [visitorsList, historyData]);
 
@@ -8112,7 +8207,7 @@
 
         return poolVisitantes.filter(v => {
           if (!v || !v.data) return false;
-          const dataV = String(v.data).slice(0, 10);
+          const dataV = normalizeDateToIso(v.data);
 
           if (periodoFiltro === 'hoje') {
             return dataV === todayStr;
